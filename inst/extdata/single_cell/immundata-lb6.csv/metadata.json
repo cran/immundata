@@ -1,1 +1,1 @@
-{"version":["0.0.3.9001"],"receptor_schema":{"features":["cdr3","v_call"],"chains":["TRB"]},"repertoire_schema":{}}
+{"version":["0.0.4.9000"],"receptor_schema":{"features":["cdr3","v_call"],"chains":["TRA","TRB"]},"repertoire_schema":{}}
