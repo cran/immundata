@@ -21,7 +21,15 @@
     <img alt="CRAN Downloads (last week)"
          src="https://cranlogs.r-pkg.org/badges/last-week/immundata">
   </a>
-  <a href="https://github.com/immunomind/immunarch/issues">
+  <a href="https://anaconda.org/conda-forge/r-immundata">
+    <img alt="Conda Version"
+         src="https://anaconda.org/conda-forge/r-immundata/badges/version.svg">
+  </a>
+  <a href="https://anaconda.org/conda-forge/r-immundata">
+    <img alt="Conda Total Downloads"
+         src="https://anaconda.org/conda-forge/r-immundata/badges/downloads.svg">
+  </a>
+  <a href="https://github.com/immunomind/immundata/issues">
     <img alt="GitHub Issues"
          src="https://img.shields.io/github/issues/immunomind/immundata?style=flat-square">
   </a>
@@ -686,11 +694,12 @@ schema <- make_receptor_schema(
 
 Cheat-sheet for arguments to `read_repertoires`:
 
-| Situation                                | `barcode_col` | `locus_col` | `umi_col` | `chains`         |
-| ---------------------------------------- | ------------- | ----------- | --------- | ---------------- |
-| Bulk data, no locus filtering            | no            | no          | no        | omit / `NULL`    |
-| Analyse TRA only                         | **yes**¹      | **yes**     | no        | `"TRA"`          |
-| Pair TRA+TRB, pick best chain per cell   | **yes**       | **yes**     | **yes**   | `c("TRA","TRB")` |
+| Situation                                | `count_col` |`barcode_col` | `locus_col` | `umi_col` | `schema$chains`  |
+| ---------------------------------------- | ----------- | ------------ | ----------- | --------- | ---------------- |
+| Bulk data without counts, no locus       | no          | no           | no          | no        | no               |
+| Bulk data with counts, no locus          | *yes*       | no           | no          | no        | no               |
+| Analyse TRA only                         | no          | **yes**¹     | **yes**     | no        | `"TRA"`          |
+| Pair TRA+TRB, pick best chain per cell   | no          | **yes**      | **yes**     | **yes**   | `c("TRA","TRB")` |
 
 ¹ If you pass barcodes, they're stored but used for counting only.
 

@@ -12,7 +12,6 @@
 ImmunData <- R6Class(
   "ImmunData",
   private = list(
-
     # .annotations A barcode-level table that links each barcode (i.e., cell ID)
     # to a receptor. It can also store cell-level metadata such as
     # sample ID, donor, or tissue source. This table is **not aggregated** and
@@ -20,10 +19,12 @@ ImmunData <- R6Class(
     .annotations = NULL,
 
     # .repertoire_table A duckplyr table with repertoire names and receptor counts.
-    .repertoire_table = NULL
+    .repertoire_table = NULL,
+
+    # .provenance Internal snapshot/provenance metadata used by IO helpers.
+    .provenance = NULL
   ),
   public = list(
-
     #' @field schema_receptor A named list describing how to interpret receptor-level data.
     #'   This includes the fields used for aggregation (e.g., `CDR3`, `V_gene`, `J_gene`),
     #'   and optionally unique identifiers for each receptor row. Used to ensure consistency
@@ -42,10 +43,13 @@ ImmunData <- R6Class(
     #' @param schema A character vector specifying the receptor schema (e.g., aggregate fields, ID columns).
     #' @param annotations A cell/barcode-level dataset mapping barcodes to receptor rows.
     #' @param repertoires A repertoire table, created inside the body of [agg_repertoires].
+    #' @param provenance Internal provenance metadata for snapshot lineage.
     initialize = function(schema,
                           annotations,
-                          repertoires = NULL) {
+                          repertoires = NULL,
+                          provenance = NULL) {
       checkmate::check_data_frame(annotations)
+      checkmate::assert_list(provenance, null.ok = TRUE)
 
       if (checkmate::test_character(schema)) {
         schema <- make_receptor_schema(features = schema, chains = NULL)
@@ -53,19 +57,28 @@ ImmunData <- R6Class(
 
       private$.annotations <- annotations
       self$schema_receptor <- schema
+      private$.provenance <- provenance
 
       if (!is.null(repertoires)) {
-        self$schema_repertoire <- setdiff(colnames(repertoires), c(imd_schema()$repertoire, imd_schema()$n_receptors, imd_schema()$n_barcodes, imd_schema()$n_cells))
+        self$schema_repertoire <- setdiff(
+          colnames(repertoires),
+          c(
+            imd_schema()$repertoire,
+            imd_schema()$strata,
+            imd_schema()$strata_name,
+            imd_schema()$n_receptors,
+            imd_schema()$n_barcodes,
+            imd_schema()$n_cells
+          )
+        )
         private$.repertoire_table <- repertoires
       }
     }
   ),
   active = list(
-
     #' @field receptors Accessor for the dynamically-created table with receptors.
     receptors = function() {
       receptor_id_col <- imd_schema("receptor")
-      barcode_col <- imd_schema("barcode")
       locus_col <- imd_schema("locus")
       features <- imd_receptor_features(self$schema_receptor)
       chains <- imd_receptor_chains(self$schema_receptor)
@@ -74,21 +87,36 @@ ImmunData <- R6Class(
         receptor_data <- private$.annotations |>
           select(all_of(c(
             receptor_id_col,
-            barcode_col,
             features,
             locus_col
-          )))
+          ))) |>
+          distinct()
 
-        locus_1 <- chains[1]
-        locus_2 <- chains[2]
+        if (!grepl("\\|", chains[2])) {
+          locus_1 <- chains[1]
+          locus_2 <- chains[2]
 
-        receptor_data |>
-          filter(!!rlang::sym(locus_col) == locus_1) |>
-          full_join(
-            receptor_data |>
-              filter(!!rlang::sym(locus_col) == locus_2),
-            by = c(receptor_id_col, barcode_col)
-          )
+          receptor_data |>
+            filter(!!rlang::sym(locus_col) == locus_1) |>
+            full_join(
+              receptor_data |>
+                filter(!!rlang::sym(locus_col) == locus_2),
+              by = receptor_id_col
+            )
+        } else {
+          relaxed_chain_alternatives <- trimws(unlist(strsplit(chains[2], "\\|")))
+          locus_1 <- chains[1]
+          locus_2 <- relaxed_chain_alternatives[1]
+          locus_3 <- relaxed_chain_alternatives[2]
+
+          receptor_data |>
+            filter(!!rlang::sym(locus_col) == locus_1) |>
+            full_join(
+              receptor_data |>
+                filter(!!rlang::sym(locus_col) %in% c(locus_2, locus_3)),
+              by = receptor_id_col
+            )
+        }
       } else {
         private$.annotations |>
           select({{ receptor_id_col }}, all_of(features)) |>
@@ -123,6 +151,15 @@ ImmunData <- R6Class(
       } else {
         NULL
       }
+    },
+
+    #' @field provenance Read-only accessor for snapshot provenance metadata.
+    provenance = function(value) {
+      if (missing(value)) {
+        return(imd_get_provenance(self))
+      }
+
+      cli::cli_abort("`provenance` is read-only and cannot be assigned directly.")
     }
   )
 )

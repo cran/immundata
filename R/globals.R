@@ -32,6 +32,8 @@ IMD_GLOBALS <- list(
     chain = "imd_chain_id",
     group = "imd_group_id",
     repertoire = "imd_repertoire_id",
+    strata = "imd_strata_id",
+    strata_name = "strata_name",
     metadata_filename = "imd_filename",
     count = "imd_count",
     receptor_count = "imd_count",
@@ -49,9 +51,15 @@ IMD_GLOBALS <- list(
     sim_lev = "imd_sim_lev_"
   ),
   meta_schema = list(
-    version = "version",
-    receptor_schema = "receptor_schema",
-    repertoire_schema = "repertoire_schema"
+    format_version = "format_version",
+    package_version = "package_version",
+    schema_receptor = "schema_receptor",
+    schema_repertoire = "schema_repertoire",
+    producer = "producer",
+    snapshot_id = "snapshot_id",
+    lineage = "lineage",
+    provenance = "provenance",
+    extensions = "extensions"
   ),
   files = list(
     metadata = "metadata.json",
