@@ -9,12 +9,12 @@
   "producer": {
     "function": "read_repertoires"
   },
-  "snapshot_id": "imd_20260316T095927Z_ne5g3pc9",
+  "snapshot_id": "imd_20260403T110305Z_ctrax314",
   "lineage": [
     {
       "event": "ingestion",
-      "created_at": "2026-03-16T09:59:27Z",
-      "snapshot_id": "imd_20260316T095927Z_ne5g3pc9",
+      "created_at": "2026-04-03T11:03:05Z",
+      "snapshot_id": "imd_20260403T110305Z_ctrax314",
       "producer": {
         "function": "read_repertoires"
       },
@@ -50,12 +50,12 @@
     "home_path": "/Users/vdn/Projects/immundata-rlang/inst/extdata/tsv/immundata-sample_0_1k",
     "current_path": "/Users/vdn/Projects/immundata-rlang/inst/extdata/tsv/immundata-sample_0_1k",
     "snapshot_root": "/Users/vdn/Projects/immundata-rlang/inst/extdata/tsv/immundata-sample_0_1k/snapshots",
-    "snapshot_id": "imd_20260316T095927Z_ne5g3pc9",
+    "snapshot_id": "imd_20260403T110305Z_ctrax314",
     "lineage": [
       {
         "event": "ingestion",
-        "created_at": "2026-03-16T09:59:27Z",
-        "snapshot_id": "imd_20260316T095927Z_ne5g3pc9",
+        "created_at": "2026-04-03T11:03:05Z",
+        "snapshot_id": "imd_20260403T110305Z_ctrax314",
         "producer": {
           "function": "read_repertoires"
         },

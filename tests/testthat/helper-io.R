@@ -47,6 +47,35 @@ test_ig_data <- function() {
   system.file("extdata/ig", "multiple_ig_loci.tsv.gz", package = "immundata")
 }
 
+get_test_ig_data <- function(
+    mode = c("single", "paired", "relaxed"),
+    features = c("v_call", "j_call", "junction_aa"),
+    output_folder = create_test_output_dir(),
+    preprocess = NULL,
+    postprocess = NULL,
+    rename_columns = NULL) {
+  if (is.null(preprocess)) {
+    immundata:::get_test_ig_data(
+      mode = mode,
+      features = features,
+      output_folder = output_folder,
+      postprocess = postprocess,
+      rename_columns = rename_columns
+    )
+  } else {
+    immundata:::get_test_ig_data(
+      mode = mode,
+      features = features,
+      output_folder = output_folder,
+      preprocess = preprocess,
+      postprocess = postprocess,
+      rename_columns = rename_columns
+    )
+  }
+}
+
+load_test_ig_idata <- get_test_ig_data
+
 format_integrity_df_dump <- function(df) {
   if (is.null(df)) {
     return("<NULL>")
