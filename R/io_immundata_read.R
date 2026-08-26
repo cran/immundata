@@ -1,136 +1,208 @@
-#' @title Load a saved ImmunData from disk
+#' @title Load an ImmunData object from disk
 #'
 #' @description
-#' Reconstructs an `ImmunData` object from files previously saved to a directory
-#' by [write_immundata()] or the internal saving step of [read_repertoires()].
-#' It reads the `annotations.parquet` file for the main data and `metadata.json`
-#' to retrieve the necessary receptor and repertoire schemas.
+#' Continue an analysis later by reopening an [ImmunData] dataset saved on disk.
+#' Use `read_immundata()` after restarting R, in another script, or when another
+#' person gives you a dataset created by [write_immundata()] or
+#' [read_repertoires()]. It is that simple, just don't forget to save the
+#' `ImmunData` object first!
 #'
-#' @param path Character(1). Path to the **directory** containing the saved
-#'   `ImmunData` files (`annotations.parquet` and `metadata.json`).
-#' @param tag Character(1) or `NULL`. Optional snapshot tag to load from
-#'   `path/snapshots/<tag>/vNNN`. When provided, `path` must point to the
-#'   project/home folder.
-#' @param version Integer(1) or `NULL`. Optional snapshot version number to
-#'   load within a tag (e.g. `1` means `v001`). If `NULL`, the latest version
-#'   for the tag is loaded.
-#' @param prudence Character(1). Controls strictness of type inference when
-#'   reading the Parquet file, passed to `duckplyr::read_parquet_duckdb()`.
-#'   Default `"stingy"` likely implies stricter type checking or safer inference.
-#' @param verbose Logical(1). If `TRUE` (default), prints informative messages
-#'   using `cli` during loading. Set to `FALSE` for quiet operation.
+#' The unit restored retains all information: chain rows,
+#' cell and receptor identifiers, repertoire and stratum definitions, and
+#' provenance. The function does not change these biological units or the saved
+#' files. It returns a new [ImmunData] object.
+#'
+#' @param path A character string. Path to a saved dataset directory. The
+#'   directory must contain `annotations.parquet` and `metadata.json`. When
+#'   `tag` is supplied, use the project home directory that contains the
+#'   `snapshots` directory. Read more about snapshots on the website.
+#' @param tag A character string or `NULL`. Snapshot tag to read from
+#'   `path/snapshots/<tag>/vNNN`. If `NULL`, the default, `path` itself is read.
+#' @param version A non-negative integer or `NULL`. Snapshot version within
+#'   `tag`. For example, `1` reads `v001`. If `NULL`, the default, the latest
+#'   available version for the tag is read. `version` can only be used with
+#'   `tag`.
+#' @param prudence A character string. Memory protection used while reading the
+#'   Parquet data. This controls whether duckplyr may convert an intermediate
+#'   result from DuckDB-managed memory to an R data frame: `"stingy"`, the
+#'   default here, never permits conversion; `"thrifty"` permits up to 1 million
+#'   table cells (rows multiplied by columns); and `"lavish"` permits conversion
+#'   regardless of size. Here, "table cells" does not mean biological cells.
+#'   Passed to [duckplyr::read_parquet_duckdb()].
+#' @param verbose A logical value. Whether to print progress and summary
+#'   messages. Defaults to `getOption("immundata.verbose", TRUE)`.
 #'
 #' @details
-#' This function expects a directory structure created by [write_immundata()],
-#' containing at least:
-#' - `annotations.parquet`: The main annotation data table.
-#' - `metadata.json`: Contains package version, receptor/repertoire schema,
-#'   current `snapshot_id`, lineage events, and provenance paths.
+#' Read either a dataset directory directly or a versioned snapshot within its
+#' project home.
 #'
-#' The loading process involves:
-#' 1. Checking that the specified `path` is a directory and contains the
-#'    required `annotations.parquet` and `metadata.json` files.
-#' 2. Reading `metadata.json` using `jsonlite::read_json()`.
-#' 3. Reading `annotations.parquet` using `duckplyr::read_parquet_duckdb()` with
-#'    the specified `prudence` level.
-#' 4. Extracting the `receptor_schema` and `repertoire_schema` from the loaded
-#'    metadata.
-#' 5. Instantiating a new `ImmunData` object using the loaded `annotations` data
-#'    and the `receptor_schema`.
-#' 6. If a non-empty `repertoire_schema` was found in the metadata, it calls
-#'    [agg_repertoires()] on the newly created object to recalculate and
-#'    attach repertoire-level information based on that schema.
+#' @section Choose the saved state:
 #'
-#' @return A new `ImmunData` object reconstructed from the saved files. If
-#'   repertoire information was saved, it will be recalculated and included.
+#' To reopen a dataset saved directly in a folder, supply that folder as `path`
+#' and leave `tag` and `version` as `NULL`.
 #'
-#' @seealso [write_immundata()] for saving `ImmunData` objects,
-#'   [read_repertoires()] for the primary data loading pipeline, [ImmunData] class,
-#'   [agg_repertoires()] for repertoire definition.
+#' To reopen a managed snapshot, supply the project home as `path` and its tag.
+#' By default, the latest version for that tag is read. Supply `version` when
+#' you need an exact earlier state.
+#'
+#' @section Backend and serialized data:
+#'
+#' `annotations.parquet` stores the retained chain-level annotation table.
+#' It is reopened as a lazy duckplyr table, so the complete table does not need
+#' to be loaded into R memory. `metadata.json` stores the format and package
+#' versions, receptor, repertoire, and stratum schemas, the repertoire
+#' table, the snapshot identifier, lineage events, and provenance paths.
+#'
+#' Receptor and stratum views are reconstructed from this serialized state; they
+#' are not stored as separate files. Please also mind, that the saved files
+#' is an ImmunData-specific serialization, not an RDS file.
+#'
+#' @return A new, disk-backed [ImmunData] object representing the selected saved
+#'   state. Its provenance records the directory that was read.
+#'
+#' @seealso [write_immundata()] for saving an analysis, [read_repertoires()] for
+#'   importing AIRR-seq files, [ImmunData]
 #'
 #' @concept ingestion
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#' # Assume 'my_idata' is an ImmunData object created previously
-#' # my_idata <- read_repertoires(...)
+#' library(immundata)
+#' library(dplyr)
 #'
-#' # Define a temporary directory for saving
-#' save_dir <- tempfile("saved_immundata_")
+#' options(immundata.verbose = FALSE)
 #'
-#' # Save the ImmunData object
-#' write_immundata(my_idata, save_dir)
+#' # Create a project home and save a filtered biological state as a snapshot
+#' idata <- get_test_idata()
+#' project_dir <- tempfile("immundata-project-")
 #'
-#' # --- Later, in a new session or script ---
+#' project_idata <- write_immundata(
+#'   idata,
+#'   output_folder = project_dir,
+#'   rehome = TRUE
+#' )
 #'
-#' # Load the ImmunData object back from the directory
-#' loaded_idata <- read_immundata(save_dir)
+#' fr_response <- project_idata |>
+#'   filter(Response == "FR")
 #'
-#' # Verify the loaded object
-#' print(loaded_idata)
-#' # compare_methods(my_idata$annotations, loaded_idata$annotations) # If available
+#' write_immundata(fr_response, tag = "fr-response")
 #'
-#' # Clean up
-#' unlink(save_dir, recursive = TRUE)
-#' }
-read_immundata <- function(path, tag = NULL, version = NULL, prudence = "stingy", verbose = TRUE) {
+#' # Read the exact first version of this snapshot
+#' continued_fr <- read_immundata(
+#'   project_dir,
+#'   tag = "fr-response",
+#'   version = 1
+#' )
+#'
+#' continued_fr |>
+#'   collect() |>
+#'   summarise(
+#'     n_chains = n(),
+#'     n_receptors = n_distinct(imd_receptor_id)
+#'   )
+#' # Expected result: the snapshot contains the 955 chain rows and 871
+#' # receptors from the FR response group.
+#' #   n_chains n_receptors
+#' #        955         871
+#'
+#' list.files(file.path(project_dir, "snapshots", "fr-response"))
+#' # Expected result: "v001"
+#'
+#' unlink(project_dir, recursive = TRUE)
+read_immundata <- function(path, tag = NULL, version = NULL, prudence = "stingy",
+                           verbose = getOption("immundata.verbose", TRUE)) {
   checkmate::assert_character(path, len = 1, null.ok = FALSE)
   checkmate::assert_character(tag, len = 1, null.ok = TRUE)
   checkmate::assert_count(version, null.ok = TRUE)
+  checkmate::assert_flag(verbose)
 
-  resolved_path <- resolve_snapshot_input_path(path, tag = tag, version = version)
-  cli_alert_info("Reading ImmunData files from [{.path {resolved_path}}]")
+  resolved_path <- resolve_snapshot_input(path, tag = tag, version = version)
+  if (verbose) {
+    cli_alert_info("Reading ImmunData files from [{.path {resolved_path}}]")
+  }
 
   assert_directory_exists(resolved_path)
   assert_file_exists(file.path(resolved_path, imd_files()$annotations))
   assert_file_exists(file.path(resolved_path, imd_files()$metadata))
 
   metadata_path <- file.path(resolved_path, imd_files()$metadata)
-  meta_raw <- jsonlite::read_json(metadata_path, simplifyVector = FALSE)
+  meta_raw <- jsonlite::read_json(
+    metadata_path,
+    simplifyVector = TRUE,
+    simplifyDataFrame = FALSE,
+    simplifyMatrix = FALSE
+  )
   metadata_json <- normalize_metadata_json(meta_raw)
 
-  annotation_data <- read_parquet_duckdb(file.path(resolved_path, imd_files()$annotations), prudence = prudence)
+  if (verbose) {
+    annotation_data <- read_parquet_duckdb(
+      file.path(resolved_path, imd_files()$annotations),
+      prudence = prudence
+    )
+  } else {
+    annotation_data <- suppressMessages(read_parquet_duckdb(
+      file.path(resolved_path, imd_files()$annotations),
+      prudence = prudence
+    ))
+  }
+  validate_snapshot_columns(metadata_json, annotation_data, resolved_path)
 
   receptor_schema <- metadata_json[["schema_receptor"]]
-  # TODO: run checks/repairs:
-  # 1) no receptor schema, need to aggregate;
-  # 2) wrong columns;
-  # 3) receptor schema but no imd_receptor_id
 
-  repertoire_schema <- metadata_json[["schema_repertoire"]]
+  strata_schema <- metadata_json[["schema_strata"]]
+  repertoire_data <- metadata_json[["repertoires"]]
+  if (!is.null(repertoire_data)) {
+    repertoire_data <- duckplyr::as_duckdb_tibble(repertoire_data)
+  }
+
+  strata_data <- NULL
+  if (!is.null(strata_schema)) {
+    strata_data <- repertoire_data |>
+      select(all_of(c(
+        imd_schema("strata"),
+        imd_schema("strata_name"),
+        strata_schema
+      ))) |>
+      distinct()
+  }
 
   idata <- ImmunData$new(
     schema = receptor_schema,
-    annotations = annotation_data
+    annotations = annotation_data,
+    repertoires = repertoire_data,
+    strata = strata_data
   )
+
+  if (isTRUE(metadata_json$rebuild_repertoires)) {
+    idata <- agg_repertoires(
+      idata,
+      metadata_json$schema_repertoire,
+      verbose = verbose
+    )
+  }
 
   if (verbose) {
     cli_alert_success("Loaded ImmunData with the receptor schema: [{receptor_schema}]")
   }
 
-  if (!is.null(repertoire_schema) && length(repertoire_schema) > 0) {
-    idata <- agg_repertoires(idata, repertoire_schema)
-
+  if (!is.null(idata$schema_repertoire) && length(idata$schema_repertoire) > 0) {
     if (verbose) {
-      cli_alert_success("Loaded ImmunData with the repertoire schema: [{repertoire_schema}]")
+      cli_alert_success("Loaded ImmunData with the repertoire schema: [{idata$schema_repertoire}]")
     }
   }
 
-  provenance <- normalize_provenance(
-    metadata_json$provenance,
-    fallback_home_path = if (is.null(metadata_json$provenance$home_path)) resolved_path else metadata_json$provenance$home_path,
-    fallback_current_path = resolved_path,
-    fallback_snapshot_id = metadata_json$snapshot_id,
-    fallback_lineage = metadata_json$lineage
-  )
-  provenance$current_path <- normalizePath(resolved_path, mustWork = FALSE)
-  if (is.null(provenance$home_path)) {
-    provenance$home_path <- provenance$current_path
+  if (!is.null(idata$schema_strata) && length(idata$schema_strata) > 0 && verbose) {
+    cli_alert_success("Loaded ImmunData with the strata schema: [{idata$schema_strata}]")
   }
-  provenance$snapshot_root <- normalizePath(file.path(provenance$home_path, "snapshots"), mustWork = FALSE)
 
-  idata <- imd_set_provenance(idata, provenance)
+  idata <- set_provenance(
+    idata,
+    metadata_json$provenance,
+    fallback_home_path = resolved_path,
+    current_path = resolved_path,
+    snapshot_id = metadata_json$snapshot_id,
+    lineage = metadata_json$lineage
+  )
 
   idata
 }

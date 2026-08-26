@@ -9,15 +9,7 @@ test_that("agg_repertoires counts single-chain receptors correctly", {
   # Create synthetic single-chain data
   # Sample1: 3 cells, 2 unique receptors (cells 1&2 share receptor)
   # Sample2: 2 cells, 2 unique receptors
-  test_data <- data.frame(
-    cell_id = c("cell1", "cell2", "cell3", "cell4", "cell5"),
-    sample_id = c("Sample1", "Sample1", "Sample1", "Sample2", "Sample2"),
-    v_call = c("IGHV1", "IGHV1", "IGHV2", "IGHV3", "IGHV4"),
-    j_call = c("IGHJ1", "IGHJ1", "IGHJ2", "IGHJ3", "IGHJ4"),
-    junction_aa = c("CARW", "CARW", "CBRW", "CCRW", "CDRW"), # cell1 & cell2 identical
-    locus = c("IGH", "IGH", "IGH", "IGH", "IGH"),
-    umi_count = c(100, 150, 200, 250, 300)
-  )
+  test_data <- make_single_chain_shared_receptor_test_data()
 
   temp_file <- tempfile(fileext = ".tsv")
   readr::write_tsv(test_data, temp_file)
@@ -97,10 +89,10 @@ test_that("agg_repertoires counts single-chain receptors correctly", {
 })
 
 # ============================================================================
-# TEST 2: Paired-chain data - potential double counting issue
+# TEST 2: Paired-chain data
 # ============================================================================
 
-test_that("agg_repertoires identifies double-counting in paired-chain data", {
+test_that("agg_repertoires counts paired-chain barcodes correctly", {
   output_dir <- create_test_output_dir()
   on.exit(cleanup_output_dir(output_dir))
 
@@ -140,28 +132,20 @@ test_that("agg_repertoires identifies double-counting in paired-chain data", {
   idata_agg <- agg_repertoires_with_integrity(
     idata,
     schema = "sample_id",
-    context = "paired-chain double-counting check"
+    context = "paired-chain barcode counts"
   )
 
   repertoires <- idata_agg$repertoires |> collect()
   annotations <- idata_agg$annotations |> collect()
 
-  # Current behavior (with double-counting bug):
-  # Sample1: n_barcodes will be 4 (2 cells × 2 chains) - WRONG!
-  # Sample2: n_barcodes will be 2 (1 cell × 2 chains) - WRONG!
-  # The correct values should be:
+  # Expected results:
   # Sample1: n_barcodes = 2 (actual cells)
   # Sample2: n_barcodes = 1 (actual cell)
 
   sample1_stats <- repertoires |> filter(sample_id == "Sample1")
   sample2_stats <- repertoires |> filter(sample_id == "Sample2")
 
-  # These tests document the CURRENT behavior (with double-counting)
-  # They should FAIL when the bug is fixed
-  current_behavior_sample1 <- sample1_stats$n_barcodes
-  current_behavior_sample2 <- sample2_stats$n_barcodes
-
-  # Test for n_receptors (this should be correct)
+  # Test for n_receptors
   expect_equal(sample1_stats$n_receptors, 2,
     info = "Sample1 should have 2 unique receptors"
   )
@@ -223,8 +207,6 @@ test_that("agg_repertoires handles paired-chain data with shared receptors", {
   # Expected (correct) results:
   # - 3 actual cells
   # - 2 unique receptors (cells 1&2 share)
-  # Current (incorrect due to double-counting):
-  # - n_barcodes will show 6 (3 cells × 2 chains)
 
   expect_equal(repertoires$n_receptors, 2,
     info = "Should have 2 unique receptors"
@@ -234,17 +216,16 @@ test_that("agg_repertoires handles paired-chain data with shared receptors", {
     select(imd_receptor_id, imd_count) |>
     distinct()
 
-  # The shared receptor should have count = 2 × 2 = 4 (double-counted)
-  # Should be 2 (two cells sharing the receptor)
+  # The shared receptor should have count = 2 (two cells sharing the receptor)
   shared_receptor_count <- max(receptor_counts$imd_count)
   expect_equal(shared_receptor_count, 2)
 })
 
 # ============================================================================
-# TEST 4: Proportions calculation with double-counting
+# TEST 4: Proportions calculation
 # ============================================================================
 
-test_that("agg_repertoires proportions are affected by double-counting", {
+test_that("agg_repertoires calculates paired-chain proportions correctly", {
   output_dir <- create_test_output_dir()
   on.exit(cleanup_output_dir(output_dir))
 
@@ -437,4 +418,113 @@ test_that("agg_repertoires preserves second chain data (no NAs)", {
   expect_equal(igh_row$imd_repertoire_id, igl_row$imd_repertoire_id,
     info = "Both chains should belong to the same repertoire ID"
   )
+})
+
+test_that("agg_repertoires keeps repertoire IDs aligned with their schema", {
+  output_dir <- create_test_output_dir("repertoire_mapping_")
+  on.exit(cleanup_output_dir(output_dir), add = TRUE)
+
+  set.seed(1)
+
+  n_repertoires <- 128L
+  n_barcodes <- 1000L
+  n_rows <- n_repertoires * n_barcodes
+
+  annotations <- tibble::tibble(
+    sample_id = rep(
+      sprintf("sample_%03d", seq_len(n_repertoires)),
+      each = n_barcodes
+    ),
+    imd_receptor_id = rep(
+      seq_len(n_repertoires),
+      each = n_barcodes
+    ),
+    imd_barcode = seq_len(n_rows),
+    imd_chain_id = seq_len(n_rows),
+    imd_n_chains = 1L,
+    cdr3_aa = rep(
+      sprintf("CASS%03d", seq_len(n_repertoires)),
+      each = n_barcodes
+    )
+  ) |>
+    dplyr::slice_sample(prop = 1) |>
+    duckplyr::as_duckdb_tibble()
+
+  idata <- ImmunData$new(
+    schema = "cdr3_aa",
+    annotations = annotations
+  )
+
+  aggregated <- agg_repertoires_with_integrity(
+    idata,
+    schema = "sample_id",
+    context = "repertoire ID and schema mapping"
+  )
+
+  expected_mapping <- tibble::tibble(
+    imd_repertoire_id = seq_len(n_repertoires),
+    sample_id = sprintf("sample_%03d", seq_len(n_repertoires))
+  )
+
+  actual_mapping <- aggregated$repertoires |>
+    dplyr::select(imd_repertoire_id, sample_id) |>
+    dplyr::arrange(imd_repertoire_id) |>
+    dplyr::collect()
+
+  expect_equal(actual_mapping, expected_mapping)
+
+  write_immundata(aggregated, output_folder = output_dir)
+  loaded <- read_immundata(output_dir, verbose = FALSE)
+
+  expect_agg_repertoires_integrity(
+    loaded,
+    context = "repertoire ID and schema mapping after snapshot roundtrip",
+    schema = "sample_id"
+  )
+
+  loaded_mapping <- loaded$repertoires |>
+    dplyr::select(imd_repertoire_id, sample_id) |>
+    dplyr::arrange(imd_repertoire_id) |>
+    dplyr::collect()
+
+  expect_equal(loaded_mapping, expected_mapping)
+})
+
+test_that("agg_repertoires orders IDs by a composite schema", {
+  annotations <- tibble::tibble(
+    sample_id = c("sample_b", "sample_a", "sample_b", "sample_a"),
+    timepoint = c("day_2", "day_2", "day_1", "day_1"),
+    imd_receptor_id = seq_len(4L),
+    imd_barcode = seq_len(4L),
+    imd_chain_id = seq_len(4L),
+    imd_n_chains = 1L,
+    cdr3_aa = paste0("CASS", seq_len(4L))
+  ) |>
+    duckplyr::as_duckdb_tibble()
+
+  idata <- ImmunData$new(
+    schema = "cdr3_aa",
+    annotations = annotations
+  )
+
+  aggregated <- agg_repertoires_with_integrity(
+    idata,
+    schema = c("sample_id", "timepoint"),
+    context = "composite repertoire schema mapping"
+  )
+
+  actual_mapping <- aggregated$repertoires |>
+    dplyr::select(imd_repertoire_id, sample_id, timepoint) |>
+    dplyr::arrange(imd_repertoire_id) |>
+    dplyr::collect()
+
+  expected_mapping <- tibble::tribble(
+    ~imd_repertoire_id, ~sample_id, ~timepoint,
+    1L, "sample_a", "day_1",
+    2L, "sample_a", "day_2",
+    3L, "sample_b", "day_1",
+    4L, "sample_b", "day_2"
+  )
+
+  expect_equal(actual_mapping, expected_mapping)
 })
