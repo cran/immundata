@@ -2,6 +2,60 @@
 
 ---
 
+## immundata 0.3.0 (TBD)
+
+This release focuses on bug fixes and immune repertoire reading optimisations.
+
+### New features and improvements
+
+* Optimized `read_repertoires()` by saving intermediate results to cache. In a
+  52-million-receptor benchmark, imports ran 2.1 to 16.5 times as fast as on
+  `immundata` `0.1.0` with RAM usage reduction in tens of gigabytes.
+
+  All runs used DuckDB 1.5.5, duckplyr 1.2.2, eight threads, and a 32 GiB
+  DuckDB memory limit. Everything was tested on DuckDB 2.0 as well.
+
+  Each cell shows the baseline → optimized result. Peak RAM is process RSS.
+  Peak temp disk includes staging files and DuckDB spill.
+
+  | Input | Branch | Time (s) | Peak RAM (GiB) | Peak spill (GiB) | Peak temp disk (GiB) |
+  | --- | --- | ---: | ---: | ---: | ---: |
+  | TSV | Uncounted | 63.3 → 30.5 | 38.6 → 30.1 | 7.6 → 0 | 8.7 → 2.2 |
+  | TSV | Bulk with counts | 66.4 → 32.1 | 37.7 → 34.6 | 9.5 → 2.4 | 10.5 → 4.2 |
+  | TSV | Single-chain | 246.6 → 41.6 | 38.4 → 27.3 | 73.6 → 0 | 74.8 → 1.4 |
+  | TSV | Strict pairing | 820.7 → 83.9 | 53.2 → 35.4 | 184.4 → 0 | 186.7 → 2.7 |
+  | TSV | Relaxed pairing | 861.7 → 84.8 | 52.6 → 35.7 | 186.9 → 0 | 189.3 → 2.7 |
+  | Parquet | Uncounted | 63.2 → 28.0 | 37.8 → 30.5 | 8.7 → 0 | 8.7 → 1.2 |
+  | Parquet | Bulk with counts | 63.2 → 29.8 | 37.7 → 34.6 | 7.2 → 3.3 | 7.2 → 4.1 |
+  | Parquet | Single-chain | 243.7 → 25.2 | 38.5 → 25.3 | 72.2 → 0 | 72.2 → 1.4 |
+  | Parquet | Strict pairing | 853.5 → 52.7 | 53.2 → 34.1 | 226.4 → 0 | 226.4 → 2.8 |
+  | Parquet | Relaxed pairing | 870.6 → 52.6 | 53.2 → 34.5 | 226.4 → 0 | 226.4 → 2.8 |
+
+* In `read_repertoires()`, set `prematerialize = FALSE` to skip
+  package-created staging files and checkpoint tables. This mode assigns
+  deterministic IDs and uses chain column values to break UMI ties.
+  The default `TRUE` gives the best import performance.
+
+### Bug fixes
+
+* Fixed missing or incorrect receptor assignments during multithreaded
+  `read_repertoires()` imports, including when preprocessing changes the
+  order of chain rows (#24).
+* Fixed `top_n()` selecting lower-scoring receptors during multithreaded
+  ranking within repertoires. When `with_ties = FALSE`, the lowest receptor
+  IDs win ties.
+
+### Documentation and maintenance
+
+* `annotate_seurat()` now uses the optional `SeuratObject` package to add
+  metadata to Seurat objects. This reduces the dependencies needed for
+  annotation.
+* Added large-data regression tests for receptor IDs, counts, and `top_n()`
+  ranking. Continuous integration now runs the test suite with one and two
+  DuckDB threads.
+
+---
+
 ## immundata 0.2.0 (November 2026)
 
 This release adds abundance-based receptor selection and improves handling of
@@ -19,12 +73,18 @@ incomplete receptor features, missing values, and empty filtered datasets.
   values in the receptor-defining features before chain selection. This also
   applies during `read_repertoires()` ingestion. For paired receptors, a complete
   chain can now be selected even when an incomplete chain has a higher UMI count.
+* `filter_immundata()` skips a redundant join when `seq_options` is `NULL`.
+* Count-mode downsampling detects duplicate units during its existing
+  aggregation. It still warns and collapses duplicate rows.
 
 ### Bug fixes
 
 * Filtering out all observations now returns an empty `ImmunData` object while
   preserving repertoire and strata definitions, instead of failing when
-  restoring stratum labels.
+  restoring stratum labels. Regex filters retain matches when different
+  patterns produce the same column name.
+* `read_manifest()` now rejects duplicate paths after normalization. On Windows,
+  it recognizes drive and UNC paths written with backslashes.
 * `from_immunarch()` now preserves typed missing values during conversion,
   preventing numeric columns from being read as text while retaining literal
   `"NA"` strings.
@@ -37,6 +97,10 @@ incomplete receptor features, missing values, and empty filtered datasets.
 
 * Clarified in the README that receptor definitions are set during ingestion
   and that changing the receptor schema requires re-reading the source data.
+* Clarified the `read_immundata()` help and updated the README clone example to
+  use `collect(idata)`.
+* Annotation errors for missing columns now point users to `colnames(idata)`.
+  The annotation limit error shows `remove_limit = TRUE`.
 * Reduced verbosity in test helpers and made test-wide options and environment
   settings consistent across test entry points, restoring them after each run.
   

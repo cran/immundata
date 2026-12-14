@@ -1,7 +1,7 @@
 Package: immundata
 Title: A Unified Data Layer for Large-Scale Single-Cell, Spatial and
         Bulk Immunomics
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: 
     person("Vadim I.", "Nazarov", , "support@immunomind.com", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0003-3659-2709"))
@@ -18,15 +18,15 @@ Encoding: UTF-8
 Depends: R (>= 4.1.0), dplyr (>= 1.2.1), duckplyr (>= 1.2.1)
 Imports: checkmate, cli, dbplyr, glue, jsonlite, lifecycle, R6, readr,
         rlang, tibble, tools, utils
-Suggests: duckdb, rmarkdown, testthat (>= 3.0.0), Seurat, withr
+Suggests: duckdb, rmarkdown, testthat (>= 3.0.0), SeuratObject, withr
 Config/Needs/website: altdoc
 Config/testthat/edition: 3
 Config/testthat/parallel: true
 Config/roxygen2/version: 8.1.0
 NeedsCompilation: no
-Packaged: 2026-11-23 12:51:40 UTC; vdn
+Packaged: 2026-12-14 14:20:23 UTC; vdn
 Author: Vadim I. Nazarov [aut, cre] (ORCID:
     <https://orcid.org/0000-0003-3659-2709>)
 Maintainer: Vadim I. Nazarov <support@immunomind.com>
 Repository: CRAN
-Date/Publication: 2026-11-23 16:40:02 UTC
+Date/Publication: 2026-12-14 17:50:02 UTC
